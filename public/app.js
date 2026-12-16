@@ -1,5 +1,53 @@
+let socket;
+let username;
+
 document.addEventListener("DOMContentLoaded", async () => {
   const form = document.getElementById("messageForm");
+  const nameInput = document.getElementById("name");
+
+  username = nameInput.value.trim();
+
+  if (!username) {
+    username = prompt("Enter your username:")?.trim();
+  }
+
+  if (!username) {
+    alert("Username is required to join the chat.");
+    return;
+  }
+
+  nameInput.value = username;
+
+  socket = io({
+    auth: {
+      username,
+    },
+  });
+
+  socket.on("connect", () => {
+    console.log("Connected:", socket.id);
+  });
+
+  socket.on("connect_error", (error) => {
+    console.error("Connection error:", error.message);
+  });
+
+  socket.on("username-error", (message) => {
+    alert(message);
+  });
+
+  socket.on("receive-message", (message) => {
+    displayMessage(message);
+  });
+
+  socket.on("join-time", (message) => {
+    displayNotice(message);
+  });
+
+  socket.on("left-time", (message) => {
+    displayNotice(message);
+  });
+
   form.addEventListener("submit", handleSubmit);
 
   await loadMessages();
@@ -8,50 +56,39 @@ document.addEventListener("DOMContentLoaded", async () => {
 async function loadMessages() {
   try {
     const response = await fetch("/api/messages");
+
+    if (!response.ok) {
+      throw new Error(`HTTP error: ${response.status}`);
+    }
+
     const messages = await response.json();
 
-    messages.forEach((m) => {
-      displayMessage(m);
+    messages.forEach((message) => {
+      displayMessage(message);
     });
   } catch (error) {
-    console.error(error);
+    console.error("Error loading messages:", error);
   }
 }
 
-async function handleSubmit(event) {
+function handleSubmit(event) {
   event.preventDefault();
-  const nameInput = document.getElementById("name");
+
   const textInput = document.getElementById("text");
 
-  const name = nameInput.value;
-  const text = textInput.value;
-
   const message = {
-    name: name.trim(),
-    text: text.trim(),
+    text: textInput.value.trim(),
   };
 
-  try {
-    const response = await fetch("/api/messages", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify(message),
-    });
-
-    if (!response.ok) {
-      throw new Error(`HTTP error! Status: ${response.status}`);
-    }
-
-    const data = await response.json();
-    displayMessage(data);
-    console.log(data);
-
-    event.target.reset();
-  } catch (error) {
-    console.error("Error:", error);
+  if (!message.text) {
+    return;
   }
+
+  socket.emit("send-message", message);
+
+  event.target.reset();
+
+  document.getElementById("name").value = username;
 }
 
 function displayMessage(message) {
@@ -66,9 +103,14 @@ function displayMessage(message) {
   text.textContent = message.text;
   timestamp.textContent = message.timestamp;
 
-  newMessage.append(name);
-  newMessage.append(text);
-  newMessage.append(timestamp);
-
+  newMessage.append(name, text, timestamp);
   messageElement.append(newMessage);
+}
+
+function displayNotice(message) {
+  const messageElement = document.getElementById("messages");
+  const notice = document.createElement("div");
+
+  notice.textContent = message;
+  messageElement.append(notice);
 }
