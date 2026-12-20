@@ -4,11 +4,15 @@ import { Server } from "socket.io";
 import db from "./database.js";
 
 const app = express();
-const messages = [];
 const users = new Map();
 
 const httpServer = createServer(app);
 const io = new Server(httpServer);
+
+const insertMessages = db.prepare(
+  `INSERT INTO messages (room, username, text)
+VALUES (?, ?, ?)`,
+);
 
 io.on("connection", (socket) => {
   console.log("A user connected:", socket.id);
@@ -31,19 +35,22 @@ io.on("connection", (socket) => {
   io.emit("join-time", `${username} joined the chat`);
 
   socket.on("send-message", (payload) => {
-    const { text } = payload;
-
-    if (typeof text !== "string" || !text.trim()) {
+    if (!payload || typeof payload !== "object") {
       return;
     }
 
-    const message = {
-      name: username,
-      text: text.trim(),
-      timestamp: new Date().toLocaleTimeString(),
-    };
+    const { text } = payload;
+    const messageText = text.trim();
 
-    messages.push(message);
+    if (typeof messageText !== "string") {
+      return;
+    }
+
+    const result = insertMessages.run("general", username, messageText);
+
+    const message = db
+      .prepare(`SELECT * FROM messages WHERE id = ?`)
+      .get(result.lastInsertRowid);
 
     io.emit("receive-message", message);
   });
@@ -61,6 +68,7 @@ app.use(express.json());
 app.use(express.static("public"));
 
 app.get("/api/messages", (req, res) => {
+  const messages = db.prepare(`SELECT * FROM messages ORDER BY id ASC`).all();
   res.json(messages);
 });
 
