@@ -1,29 +1,44 @@
 let socket;
 let username;
 
-document.addEventListener("DOMContentLoaded", async () => {
+document.addEventListener("DOMContentLoaded", () => {
   const form = document.getElementById("messageForm");
   const nameInput = document.getElementById("name");
+  const joinButton = document.getElementById("joinChat");
 
-  username = nameInput.value.trim();
+  joinButton.addEventListener("click", () => {
+    username = nameInput.value.trim();
 
-  if (!username) {
-    username = prompt("Enter your username:")?.trim();
-  }
+    if (!username) {
+      alert("Username is required to join the chat.");
+      return;
+    }
 
-  if (!username) {
-    alert("Username is required to join the chat.");
-    return;
-  }
+    if (socket) {
+      if (socket.connected) {
+        return;
+      }
 
-  nameInput.value = username;
+      socket.auth = { username };
+      socket.connect();
+      return;
+    }
+    socket = io({
+      autoConnect: false,
+      auth: {
+        username,
+      },
+    });
 
-  socket = io({
-    auth: {
-      username,
-    },
+    registerSocketListener();
+
+    socket.connect();
   });
 
+  form.addEventListener("submit", handleSubmit);
+});
+
+function registerSocketListener() {
   socket.on("connect", () => {
     console.log("Connected:", socket.id);
   });
@@ -37,7 +52,16 @@ document.addEventListener("DOMContentLoaded", async () => {
   });
 
   socket.on("receive-message", (message) => {
+    console.log("Message received:", message);
     displayMessage(message);
+  });
+
+  socket.on("disconnect", (reason) => {
+    console.log("Disconnected:", reason);
+  });
+
+  socket.on("available-rooms", (rooms) => {
+    displayRooms(rooms);
   });
 
   socket.on("join-time", (message) => {
@@ -48,31 +72,30 @@ document.addEventListener("DOMContentLoaded", async () => {
     displayNotice(message);
   });
 
-  form.addEventListener("submit", handleSubmit);
+  socket.on("room-history", ({ room, messages }) => {
+    const messageElement = document.getElementById("messages");
 
-  await loadMessages();
-});
+    messageElement.innerHTML = "";
 
-async function loadMessages() {
-  try {
-    const response = await fetch("/api/messages");
-
-    if (!response.ok) {
-      throw new Error(`HTTP error: ${response.status}`);
-    }
-
-    const messages = await response.json();
+    document.getElementById("currentRoom").textContent = room;
 
     messages.forEach((message) => {
       displayMessage(message);
     });
-  } catch (error) {
-    console.error("Error loading messages:", error);
-  }
+  });
+
+  socket.on("room-error", (message) => {
+    alert(message);
+  });
 }
 
 function handleSubmit(event) {
   event.preventDefault();
+
+  if (!socket?.connected) {
+    alert("Please join the chat first.");
+    return;
+  }
 
   const textInput = document.getElementById("text");
 
@@ -95,15 +118,18 @@ function displayMessage(message) {
   const messageElement = document.getElementById("messages");
   const newMessage = document.createElement("div");
 
-  const name = document.createElement("div");
-  const text = document.createElement("div");
-  const timestamp = document.createElement("div");
+  const name = document.createElement("strong");
+  const text = document.createElement("span");
+  const timestamp = document.createElement("small");
 
-  name.textContent = message.name;
-  text.textContent = message.text;
-  timestamp.textContent = message.timestamp;
+  name.textContent = message.username;
+  text.textContent = `: ${message.text}`;
+  timestamp.textContent = message.created_at;
 
-  newMessage.append(name, text, timestamp);
+  const messageContent = document.createElement("div");
+  messageContent.append(name, text);
+
+  newMessage.append(messageContent, timestamp);
   messageElement.append(newMessage);
 }
 
@@ -113,4 +139,23 @@ function displayNotice(message) {
 
   notice.textContent = message;
   messageElement.append(notice);
+}
+
+function displayRooms(rooms) {
+  const roomList = document.getElementById("roomList");
+
+  roomList.innerHTML = "";
+
+  rooms.forEach((room) => {
+    const roomButton = document.createElement("button");
+
+    roomButton.textContent = room;
+    roomButton.type = "button";
+
+    roomButton.addEventListener("click", () => {
+      socket.emit("join-room", room);
+    });
+
+    roomList.append(roomButton);
+  });
 }

@@ -1,16 +1,33 @@
 <h2>ChatPulse - Message Board</h2>
 
-<form method="post" id="messageForm">
-  <label for="name">Name: </label>
-  <input id="name" type="text" placeholder="Enter your name..." />
+<div class="chat-container">
 
-  <label for="text">Text: </label>
-  <input id="text" type="text" placeholder="Enter your text..." />
+  <aside id="roomSideBar">
+    <h3>Rooms</h3>
+    <div id="roomList"></div>
+  </aside>
 
-  <button type="submit">Submit</button>
-</form>
+  <main id="chatArea">
 
-<div id="messages"></div>
+    <h3 id="currentRoom">General</h3>    
+    <div id="messages"></div>
+
+    <div id="userSection">
+      <label for="name">Username: </label>
+      <input id="name" type="text" placeholder="Enter your name..." />
+      <button id="joinChat" type="button">Join Chat</button>
+    </div>
+    
+    <form id="messageForm">
+      
+      <label for="text">Text: </label>
+      <input id="text" type="text" placeholder="Enter your text..." />
+      
+      <button type="submit">Submit</button>
+    </form>
+  </main>
+  
+</div>
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="app.js"></script>
