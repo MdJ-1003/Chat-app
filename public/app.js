@@ -5,6 +5,8 @@ document.addEventListener("DOMContentLoaded", () => {
   const form = document.getElementById("messageForm");
   const nameInput = document.getElementById("name");
   const joinButton = document.getElementById("joinChat");
+  const roomNameInput = document.getElementById("roomNameInput")
+  const createRoomBtn = document.getElementById("createRoomBtn")
 
   joinButton.addEventListener("click", () => {
     username = nameInput.value.trim();
@@ -36,7 +38,25 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   form.addEventListener("submit", handleSubmit);
+
+  createRoomBtn.addEventListener("click", ()=> {
+    if(!socket?.connected) {
+      alert("Please join the chat first.")
+      return;
+    }
+
+    const roomName = roomNameInput.value.trim();
+
+    if(!roomName) {
+      alert("Please enter a room name.")
+      return;
+    }
+
+    socket.emit("create-room", roomName)
+  })
 });
+
+
 
 function registerSocketListener() {
   socket.on("connect", () => {
@@ -87,6 +107,11 @@ function registerSocketListener() {
   socket.on("room-error", (message) => {
     alert(message);
   });
+
+  socket.on("room-created", (roomName) => {
+    alert(`Room ${roomName} created successfully!`);
+    roomNameInput.value = ""
+  })
 }
 
 function handleSubmit(event) {

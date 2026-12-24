@@ -9,10 +9,23 @@ app.use(express.static("public"));
 
 const users = new Map();
 
-const availableRooms = ["general", "study", "random"];
-
 const httpServer = createServer(app);
 const io = new Server(httpServer);
+
+const preDefinedRooms = ["general", "study", "random"];
+
+const insertRooms = db.prepare(`INSERT OR IGNORE INTO rooms (name) VALUES (?)`);
+preDefinedRooms.forEach((room) => {
+  insertRooms.run(room);
+});
+
+const getAllRooms = db.prepare(`SELECT name FROM rooms ORDER BY ID ASC`);
+const rooms = getAllRooms.all();
+const availableRooms = rooms.map((room) => room.name);
+const checkRoomExists = db.prepare(
+  `SELECT 1 FROM rooms WHERE LOWER(name) = LOWER(?)`,
+);
+const insertRoom = db.prepare(`INSERT INTO rooms (name) VALUES (?)`);
 
 const insertMessages = db.prepare(
   `INSERT INTO messages (room, username, text)
@@ -24,7 +37,31 @@ const getRoomMessages = db.prepare(`
     WHERE room = ?
     ORDER BY id DESC
     LIMIT 50
-  `);
+`);
+
+function validateRoom(room) {
+  if (typeof room !== "string") {
+    return null;
+  }
+
+  const roomName = room.trim();
+
+  if (!roomName || roomName.length < 3 || roomName.length > 20) {
+    return null;
+  }
+
+  const normalizedRoom = roomName.toLowerCase();
+  if (checkRoomExists.get(normalizedRoom)) {
+    return null;
+  }
+
+  const validPattern = /^[a-zA-Z0-9_-]+$/;
+  if (!validPattern.test(roomName)) {
+    return null;
+  }
+
+  return normalizedRoom;
+}
 
 io.on("connection", (socket) => {
   console.log("A user connected:", socket.id);
@@ -132,6 +169,24 @@ io.on("connection", (socket) => {
       console.error("Error saving message:", error);
 
       socket.emit("message-error", "Unable to save your message.");
+    }
+
+  });
+
+  socket.on("create-room", (room) => {
+    const roomName = validateRoom(room);
+    if (!roomName) {
+      socket.emit("room-error", "Invalid room creation");
+      return;
+    }
+    try {
+      insertRoom.run(roomName);
+      availableRooms.push(roomName);
+      socket.emit("room-created", roomName);
+      io.emit("available-rooms", availableRooms);
+    } catch (error) {
+      console.log("Error in room creation: ", error);
+      socket.emit("room-error", "Invalid room creation");
     }
   });
 
