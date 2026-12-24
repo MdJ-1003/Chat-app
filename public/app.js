@@ -56,6 +56,10 @@ function registerSocketListener() {
     displayMessage(message);
   });
 
+  socket.on("message-error", (message) => {
+  alert(message);
+});
+
   socket.on("disconnect", (reason) => {
     console.log("Disconnected:", reason);
   });
@@ -64,11 +68,7 @@ function registerSocketListener() {
     displayRooms(rooms);
   });
 
-  socket.on("join-time", (message) => {
-    displayNotice(message);
-  });
-
-  socket.on("left-time", (message) => {
+  socket.on("room-notice", (message) => {
     displayNotice(message);
   });
 

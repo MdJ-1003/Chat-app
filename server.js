@@ -9,7 +9,7 @@ app.use(express.static("public"));
 
 const users = new Map();
 
-const availableRooms = ["general", "developers"];
+const availableRooms = ["general", "study", "random"];
 
 const httpServer = createServer(app);
 const io = new Server(httpServer);
@@ -22,7 +22,8 @@ VALUES (?, ?, ?)`,
 const getRoomMessages = db.prepare(`
     SELECT * FROM messages 
     WHERE room = ?
-    ORDER BY id ASC
+    ORDER BY id DESC
+    LIMIT 50
   `);
 
 io.on("connection", (socket) => {
@@ -59,34 +60,42 @@ io.on("connection", (socket) => {
       return;
     }
 
+    const previousRoom = currentRoom;
+
     // Leave the previous room
-    if (currentRoom) {
-      socket.leave(currentRoom);
+    if (previousRoom) {
+      socket
+        .to(previousRoom)
+        .emit("room-notice", `${username} left the ${currentRoom} room`);
+      socket.leave(previousRoom);
     }
 
     // Join the new room
     socket.join(room);
     currentRoom = room;
-    console.log("Room switch successful:", {
-      username,
-      currentRoom,
-      socketRooms: [...socket.rooms],
-    });
 
-    console.log(`${username} joined room: ${room}`);
+    console.log(`${username} switched from ${previousRoom} to ${currentRoom}`);
+    try {
+      const messages = getRoomMessages.all(room).reverse();
 
-    const messages = getRoomMessages.all(room);
+      socket.emit("room-history", {
+        room,
+        messages,
+      });
 
-    socket.emit("room-history", {
-      room,
-      messages,
-    });
+      socket
+        .to(room)
+        .emit("room-notice", `${username} joined the ${room} room`);
+
+      socket.emit("room-notice", `You joined the ${room} room`);
+    } catch (error) {
+      console.error("Error retrieving room messages:", error);
+      socket.emit("room-error", "Unable to load room messages");
+    }
   }
 
   socket.on("join-room", joinRoom);
   joinRoom("general");
-
-  io.emit("join-time", `${username} joined the chat`);
 
   socket.on("send-message", (payload) => {
     if (!payload || typeof payload !== "object") {
@@ -95,26 +104,35 @@ io.on("connection", (socket) => {
 
     const { text } = payload;
 
-    if (typeof text !== "string" || !text.trim()) {
+    if (typeof text !== "string" || !text.trim() || text.length > 500) {
       return;
     }
 
     const messageText = text.trim();
+    if (!messageText || messageText.length > 500) {
+      return;
+    }
 
     if (!currentRoom) {
       return;
     }
 
-    const result = insertMessages.run(currentRoom, username, messageText);
+    try {
+      const result = insertMessages.run(currentRoom, username, messageText);
 
-    const message = db
-      .prepare(`SELECT * FROM messages WHERE id = ?`)
-      .get(result.lastInsertRowid);
+      const message = db
+        .prepare(`SELECT * FROM messages WHERE id = ?`)
+        .get(result.lastInsertRowid);
 
-    console.log("Message saved:", message);
-    console.log("Broadcasting to room:", currentRoom);
+      console.log("Message saved:", message);
+      console.log("Broadcasting to room:", currentRoom);
 
-    io.to(currentRoom).emit("receive-message", message);
+      io.to(currentRoom).emit("receive-message", message);
+    } catch (error) {
+      console.error("Error saving message:", error);
+
+      socket.emit("message-error", "Unable to save your message.");
+    }
   });
 
   socket.on("disconnect", () => {
@@ -122,13 +140,13 @@ io.on("connection", (socket) => {
 
     console.log("User disconnected:", username);
 
-    io.emit("left-time", `${username} left the chat`);
+    if (currentRoom) {
+      io.to(currentRoom).emit(
+        "room-notice",
+        `${username} left the ${currentRoom} room`,
+      );
+    }
   });
-});
-
-app.get("/api/messages", (req, res) => {
-  const messages = db.prepare(`SELECT * FROM messages ORDER BY id ASC`).all();
-  res.json(messages);
 });
 
 httpServer.listen(3000, () => {
